@@ -1,6 +1,12 @@
 import jwt from 'jsonwebtoken'
+import crypto from 'crypto'
 
-const SECRET = process.env.JWT_SECRET || 'change-this-secret'
+// Une valeur de repli écrite dans le code permettrait à n'importe qui de forger un jeton.
+// Sans JWT_SECRET (ou avec l'ancienne valeur publique) : secret aléatoire, sessions perdues au redémarrage.
+const configured = process.env.JWT_SECRET
+const isUsable = configured && configured !== 'change-this-secret'
+if (!isUsable) console.warn('[sécurité] JWT_SECRET absent ou public : les sessions seront perdues à chaque redémarrage.')
+const SECRET = isUsable ? configured : crypto.randomBytes(48).toString('hex')
 
 export function requireAuth(req, res, next) {
   const token = req.headers.authorization?.split(' ')[1]

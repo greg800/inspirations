@@ -18,6 +18,9 @@ router.use((req, res, next) => {
   next()
 })
 
+// Mots de passe ayant figuré dans le dépôt public : jamais acceptés, même s'ils sont encore en base.
+const PUBLIC_PASSWORDS = ['ami', 'admin1234']
+
 const EMAIL_FOOTER = `
   <div style="margin-top:40px; padding-top:20px; border-top:1px solid #e8e0d8; text-align:center;">
     <img src="https://inspirations.top/logo.png?v=3" alt="Inspirations" width="72" height="72" style="display:inline-block;"/>
@@ -28,6 +31,8 @@ const EMAIL_FOOTER = `
 router.post('/register', async (req, res) => {
   const { email, password, name } = req.body
   if (!email || !password || !name) return res.status(400).json({ error: 'Champs manquants' })
+
+  if (PUBLIC_PASSWORDS.includes(password)) return res.status(400).json({ error: 'Choisissez un autre mot de passe' })
 
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing) return res.status(400).json({ error: 'Email déjà utilisé' })
@@ -76,6 +81,9 @@ router.post('/login', async (req, res) => {
 
   const valid = await bcrypt.compare(password, user.password)
   if (!valid) return res.status(401).json({ error: 'Identifiants incorrects' })
+  if (PUBLIC_PASSWORDS.includes(password)) {
+    return res.status(403).json({ error: 'Ce mot de passe provisoire n\'est plus accepté. Choisissez-en un nouveau via « Mot de passe oublié ».' })
+  }
 
   await prisma.user.update({
     where: { id: user.id },
@@ -112,7 +120,8 @@ router.post('/forgot-password', async (req, res) => {
     data: { tokenHash, userId: user.id, expiresAt },
   })
 
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173'
+  const frontendUrl = process.env.FRONTEND_URL
+    || (process.env.NODE_ENV === 'production' ? 'https://inspirations.top' : 'http://localhost:5173')
   const resetLink = `${frontendUrl}/reset-password?token=${rawToken}`
 
   await resend.emails.send({
@@ -138,6 +147,7 @@ router.post('/reset-password', async (req, res) => {
   const { token, password } = req.body
   if (!token || !password) return res.status(400).json({ error: 'Champs manquants' })
   if (password.length < 8) return res.status(400).json({ error: 'Mot de passe trop court (8 caractères min.)' })
+  if (PUBLIC_PASSWORDS.includes(password)) return res.status(400).json({ error: 'Choisissez un autre mot de passe' })
 
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
   const record = await prisma.passwordResetToken.findUnique({ where: { tokenHash } })

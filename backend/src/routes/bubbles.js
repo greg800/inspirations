@@ -87,7 +87,8 @@ router.post('/:id/invite', requireAuth, async (req, res) => {
       .replace(/[._\-+]/g, ' ')
       .replace(/\b\w/g, c => c.toUpperCase())
       .trim() || 'Ami'
-    const hash = await bcrypt.hash('ami', 10)
+    // Mot de passe aléatoire jamais communiqué : l'invité choisit le sien par « Mot de passe oublié ».
+    const hash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10)
     user = await prisma.user.create({
       data: { email: normalizedEmail, password: hash, name: namePart, isApproved: true },
     })
@@ -124,7 +125,7 @@ router.post('/:id/invite', requireAuth, async (req, res) => {
             Accéder à la bulle ${bubble.name}
           </a>
         </p>
-        <p style="font-size:13px; color:#888;">Un compte a été créé pour vous avec le mot de passe provisoire <strong>ami</strong>. Vous pouvez le changer via <a href="${frontendUrl}/forgot-password" style="color:#888;">Mot de passe oublié</a>.</p>
+        <p style="font-size:13px; color:#888;">Un compte a été créé pour vous avec cette adresse e-mail. Pour choisir votre mot de passe, passez par <a href="${frontendUrl}/forgot-password" style="color:#888;">Mot de passe oublié</a>.</p>
         ${EMAIL_FOOTER}
       </div>
     `

@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
+import crypto from 'crypto'
 
 const prisma = new PrismaClient()
 
@@ -9,7 +10,8 @@ async function main() {
     console.log('Admin déjà créé.')
     return
   }
-  const hash = await bcrypt.hash('admin1234', 10)
+  const password = process.env.ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url')
+  const hash = await bcrypt.hash(password, 10)
   await prisma.user.create({
     data: {
       email: 'greg@starvolt.fr',
@@ -19,7 +21,7 @@ async function main() {
       isAdmin: true,
     },
   })
-  console.log('Admin créé : greg@starvolt.fr / admin1234')
+  console.log(`Admin créé : greg@starvolt.fr / ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : password}`)
   console.log('⚠️  Change ce mot de passe après la première connexion.')
 }
 
