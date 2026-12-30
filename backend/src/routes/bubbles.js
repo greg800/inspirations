@@ -2,10 +2,9 @@ import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
 import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import { Resend } from 'resend'
 import { requireAuth } from '../middleware/auth.js'
-import { SECRET } from '../middleware/auth.js'
+import { signToken } from '../middleware/auth.js'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -104,11 +103,7 @@ router.post('/:id/invite', requireAuth, async (req, res) => {
   await prisma.bubbleMembership.create({ data: { userId: user.id, bubbleId } })
 
   // Générer un token de connexion rapide (valable 7j, pour que l'invité arrive connecté)
-  const loginToken = jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved },
-    SECRET,
-    { expiresIn: '7d' }
-  )
+  const loginToken = signToken(user, '7d')
 
   const frontendUrl = process.env.FRONTEND_URL || 'https://inspirations.top'
   // On stocke le JWT dans un param pour que la page d'accueil le récupère

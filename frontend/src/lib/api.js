@@ -4,14 +4,31 @@ function token() {
   return localStorage.getItem('token')
 }
 
-async function request(path, options = {}) {
+// Envoie la requête avec la session courante, enregistre la session prolongée
+// et signale une session expirée (écouté par AuthProvider).
+async function send(path, options = {}) {
   const headers = { ...options.headers }
   if (!(options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json'
   }
-  if (token()) headers['Authorization'] = `Bearer ${token()}`
+  const sent = token()
+  if (sent) headers['Authorization'] = `Bearer ${sent}`
 
   const res = await fetch(`${BASE}${path}`, { ...options, headers })
+
+  // Ignorer la réponse si l'utilisateur s'est déconnecté ou reconnecté entre-temps
+  if (sent === token()) {
+    const renewed = res.headers.get('X-Refresh-Token')
+    if (renewed) localStorage.setItem('token', renewed)
+    if (res.status === 401 && !path.startsWith('/auth/') && localStorage.getItem('user')) {
+      window.dispatchEvent(new Event('session-expired'))
+    }
+  }
+  return res
+}
+
+async function request(path, options = {}) {
+  const res = await send(path, options)
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Erreur')
   return data
@@ -34,16 +51,8 @@ export const api = {
       return request(`/content${q ? '?' + q : ''}`)
     },
     get: (id) => request(`/content/${id}`),
-    create: (formData) => fetch(`${BASE}/content`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token()}` },
-      body: formData,
-    }).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d }),
-    update: (id, formData) => fetch(`${BASE}/content/${id}`, {
-      method: 'PUT',
-      headers: { Authorization: `Bearer ${token()}` },
-      body: formData,
-    }).then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d }),
+    create: (formData) => request('/content', { method: 'POST', body: formData }),
+    update: (id, formData) => request(`/content/${id}`, { method: 'PUT', body: formData }),
     delete: (id) => request(`/content/${id}`, { method: 'DELETE' }),
     addBubble: (id, bubbleId) => request(`/content/${id}/bubbles`, { method: 'POST', body: JSON.stringify({ bubbleId }) }),
     removeFromBubble: (id, bubbleId) => request(`/content/${id}/bubbles/${bubbleId}`, { method: 'DELETE' }),
@@ -56,7 +65,7 @@ export const api = {
   admin: {
     users: () => request('/admin/users'),
     backup: async () => {
-      const r = await fetch(`${BASE}/admin/backup`, { method: 'POST', headers: { Authorization: `Bearer ${token()}` } })
+      const r = await send('/admin/backup', { method: 'POST' })
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Erreur')
       return r.blob()
     },

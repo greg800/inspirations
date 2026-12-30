@@ -1,10 +1,9 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { Resend } from 'resend'
 import { PrismaClient } from '@prisma/client'
-import { SECRET } from '../middleware/auth.js'
+import { signToken } from '../middleware/auth.js'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -39,11 +38,7 @@ router.post('/register', async (req, res) => {
 
   const hash = await bcrypt.hash(password, 10)
   const user = await prisma.user.create({ data: { email, password: hash, name, isApproved: true } })
-  const token = jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved },
-    SECRET,
-    { expiresIn: '7d' }
-  )
+  const token = signToken(user)
 
   resend.emails.send({
     from: 'Inspirations <noreply@inspirations.top>',
@@ -90,11 +85,7 @@ router.post('/login', async (req, res) => {
     data: { lastLoginAt: new Date(), loginCount: { increment: 1 } },
   })
 
-  const token = jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved },
-    SECRET,
-    { expiresIn: '7d' }
-  )
+  const token = signToken(user)
   res.json({ token, user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved, zoomLevel: user.zoomLevel, defaultBubbleId: user.defaultBubbleId ?? null } })
 })
 
