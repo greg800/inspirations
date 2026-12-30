@@ -10,6 +10,14 @@ const router = Router()
 const prisma = new PrismaClient()
 const resend = new Resend(process.env.RESEND_API_KEY)
 
+// Les champs doivent être du texte : un objet ou un tableau fait échouer Prisma ou bcrypt.
+router.use((req, res, next) => {
+  const invalid = ['email', 'password', 'name', 'token']
+    .some(k => req.body?.[k] != null && typeof req.body[k] !== 'string')
+  if (invalid) return res.status(400).json({ error: 'Champs invalides' })
+  next()
+})
+
 const EMAIL_FOOTER = `
   <div style="margin-top:40px; padding-top:20px; border-top:1px solid #e8e0d8; text-align:center;">
     <img src="https://inspirations.top/logo.png?v=3" alt="Inspirations" width="72" height="72" style="display:inline-block;"/>
