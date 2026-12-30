@@ -1,14 +1,24 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { Resend } from 'resend'
 import { PrismaClient } from '@prisma/client'
-import { SECRET } from '../middleware/auth.js'
+import { signToken } from '../middleware/auth.js'
 
 const router = Router()
 const prisma = new PrismaClient()
 const resend = new Resend(process.env.RESEND_API_KEY)
+
+// Les champs doivent être du texte : un objet ou un tableau fait échouer Prisma ou bcrypt.
+router.use((req, res, next) => {
+  const invalid = ['email', 'password', 'name', 'token']
+    .some(k => req.body?.[k] != null && typeof req.body[k] !== 'string')
+  if (invalid) return res.status(400).json({ error: 'Champs invalides' })
+  next()
+})
+
+// Mots de passe ayant figuré dans le dépôt public : jamais acceptés, même s'ils sont encore en base.
+const PUBLIC_PASSWORDS = ['ami', 'admin1234']
 
 const EMAIL_FOOTER = `
   <div style="margin-top:40px; padding-top:20px; border-top:1px solid #e8e0d8; text-align:center;">
@@ -21,16 +31,14 @@ router.post('/register', async (req, res) => {
   const { email, password, name } = req.body
   if (!email || !password || !name) return res.status(400).json({ error: 'Champs manquants' })
 
+  if (PUBLIC_PASSWORDS.includes(password)) return res.status(400).json({ error: 'Choisissez un autre mot de passe' })
+
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing) return res.status(400).json({ error: 'Email déjà utilisé' })
 
   const hash = await bcrypt.hash(password, 10)
   const user = await prisma.user.create({ data: { email, password: hash, name, isApproved: true } })
-  const token = jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved },
-    SECRET,
-    { expiresIn: '7d' }
-  )
+  const token = signToken(user)
 
   resend.emails.send({
     from: 'Inspirations <noreply@inspirations.top>',
@@ -68,17 +76,16 @@ router.post('/login', async (req, res) => {
 
   const valid = await bcrypt.compare(password, user.password)
   if (!valid) return res.status(401).json({ error: 'Identifiants incorrects' })
+  if (PUBLIC_PASSWORDS.includes(password)) {
+    return res.status(403).json({ error: 'Ce mot de passe provisoire n\'est plus accepté. Choisissez-en un nouveau via « Mot de passe oublié ».' })
+  }
 
   await prisma.user.update({
     where: { id: user.id },
     data: { lastLoginAt: new Date(), loginCount: { increment: 1 } },
   })
 
-  const token = jwt.sign(
-    { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved },
-    SECRET,
-    { expiresIn: '7d' }
-  )
+  const token = signToken(user)
   res.json({ token, user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin, isApproved: user.isApproved, zoomLevel: user.zoomLevel, defaultBubbleId: user.defaultBubbleId ?? null } })
 })
 
@@ -104,7 +111,8 @@ router.post('/forgot-password', async (req, res) => {
     data: { tokenHash, userId: user.id, expiresAt },
   })
 
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173'
+  const frontendUrl = process.env.FRONTEND_URL
+    || (process.env.NODE_ENV === 'production' ? 'https://inspirations.top' : 'http://localhost:5173')
   const resetLink = `${frontendUrl}/reset-password?token=${rawToken}`
 
   await resend.emails.send({
@@ -130,6 +138,7 @@ router.post('/reset-password', async (req, res) => {
   const { token, password } = req.body
   if (!token || !password) return res.status(400).json({ error: 'Champs manquants' })
   if (password.length < 8) return res.status(400).json({ error: 'Mot de passe trop court (8 caractères min.)' })
+  if (PUBLIC_PASSWORDS.includes(password)) return res.status(400).json({ error: 'Choisissez un autre mot de passe' })
 
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
   const record = await prisma.passwordResetToken.findUnique({ where: { tokenHash } })

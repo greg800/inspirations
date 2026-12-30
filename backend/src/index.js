@@ -1,4 +1,7 @@
 import express from 'express'
+// Doit précéder les routes : Express 4 ne transmet pas les erreurs des handlers
+// async, et une promesse rejetée arrête alors tout le processus Node.
+import 'express-async-errors'
 import cors from 'cors'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -88,6 +91,14 @@ if (isProd) {
     res.sendFile(path.join(distPath, 'index.html'))
   })
 }
+
+// Gestionnaire d'erreurs — en dernier : la requête échoue, le serveur continue.
+app.use((err, req, res, next) => {
+  const status = err.status || err.statusCode || 500
+  if (status >= 500) console.error(`[erreur] ${req.method} ${req.path}`, err)
+  if (res.headersSent) return next(err)
+  res.status(status).json({ error: status >= 500 ? 'Erreur interne du serveur' : 'Requête invalide' })
+})
 
 app.listen(PORT, () => {
   console.log(`Backend : http://localhost:${PORT}`)
