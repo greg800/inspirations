@@ -12,6 +12,7 @@ export default function Admin() {
   const [tags, setTags] = useState([])
   const [newSupport, setNewSupport] = useState('')
   const [newGenre, setNewGenre] = useState('')
+  const [backingUp, setBackingUp] = useState(false)
   useEffect(() => {
     if (!user?.isAdmin) { navigate('/'); return }
     api.admin.users().then(setUsers).finally(() => setLoading(false))
@@ -30,6 +31,22 @@ export default function Admin() {
   async function removeTag(id) {
     await api.tags.delete(id)
     setTags(ts => ts.filter(t => t.id !== id))
+  }
+
+  async function downloadBackup() {
+    setBackingUp(true)
+    try {
+      const url = URL.createObjectURL(await api.admin.backup())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `inspirations-${new Date().toISOString().slice(0, 10)}.tar.gz`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (err) {
+      alert('Échec de la sauvegarde : ' + (err.message || 'inconnue'))
+    } finally {
+      setBackingUp(false)
+    }
   }
 
   async function deleteUser(id) {
@@ -51,6 +68,14 @@ export default function Admin() {
           <p className="admin-loading">Chargement…</p>
         ) : (
           <>
+            <section className="admin-section">
+              <h2>Sauvegarde</h2>
+              <p>Base de données et images, dans un seul fichier à conserver en lieu sûr.</p>
+              <button className="btn" onClick={downloadBackup} disabled={backingUp}>
+                {backingUp ? 'Préparation…' : 'Télécharger la sauvegarde'}
+              </button>
+            </section>
+
             <section className="admin-section">
               <h2>Comptes membres</h2>
               {users.length === 0 ? (

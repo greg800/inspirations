@@ -1,9 +1,44 @@
 import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
+import { spawn } from 'child_process'
+import { mkdtemp, rm } from 'fs/promises'
+import os from 'os'
+import path from 'path'
 import { requireAdmin } from '../middleware/auth.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+
+// POST sauvegarde complète (admin) : archive .tar.gz avec la base et les images.
+// POST et non GET, pour que le service worker ne la mette pas en cache.
+router.post('/backup', requireAdmin, async (req, res) => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'backup-'))
+  const cleanup = () => rm(tmp, { recursive: true, force: true }).catch(() => {})
+  try {
+    // VACUUM INTO produit une copie cohérente même si la base est en cours d'utilisation
+    await prisma.$executeRawUnsafe(`VACUUM INTO '${path.join(tmp, 'inspirations.db')}'`)
+  } catch (err) {
+    await cleanup()
+    throw err
+  }
+
+  const uploads = path.resolve(process.env.UPLOADS_PATH || 'uploads')
+  const tar = spawn('tar', ['-czf', '-', '-C', tmp, 'inspirations.db', '-C', path.dirname(uploads), path.basename(uploads)])
+  let stderr = ''
+  tar.stderr.on('data', d => { stderr += d })
+  tar.on('error', err => { console.error('[sauvegarde]', err); cleanup(); res.destroy() })
+  tar.on('close', code => {
+    cleanup()
+    // Coupe la connexion en cas d'échec : une archive tronquée ne doit pas passer pour valide
+    if (code === 0) return res.end()
+    console.error('[sauvegarde] échec de tar', code, stderr)
+    res.destroy()
+  })
+  res.on('close', () => tar.kill())
+  res.setHeader('Content-Type', 'application/gzip')
+  res.setHeader('Cache-Control', 'no-store')
+  tar.stdout.pipe(res, { end: false })
+})
 
 // GET all users (admin)
 router.get('/users', requireAdmin, async (req, res) => {

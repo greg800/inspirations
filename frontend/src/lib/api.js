@@ -55,6 +55,11 @@ export const api = {
   },
   admin: {
     users: () => request('/admin/users'),
+    backup: async () => {
+      const r = await fetch(`${BASE}/admin/backup`, { method: 'POST', headers: { Authorization: `Bearer ${token()}` } })
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Erreur')
+      return r.blob()
+    },
     approve: (id) => request(`/admin/users/${id}/approve`, { method: 'PATCH' }),
     revoke: (id) => request(`/admin/users/${id}/revoke`, { method: 'PATCH' }),
     deleteUser: (id) => request(`/admin/users/${id}`, { method: 'DELETE' }),
